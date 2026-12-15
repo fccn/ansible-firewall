@@ -1,7 +1,16 @@
 ---
-# The role has no rules of its own, besides the loopback, the established connections
-# and the ICMP/SYN flood checks: set the rules of your hosts in the inventory.
-# See the README.md for an example of each list.
+# Besides the loopback, the established connections, the ICMP/SYN flood checks and SSH
+# from the management networks, the role has no rules of its own: set the rules of your
+# hosts in the inventory. See the README.md for an example of each list.
+
+# Required: the IPv4 networks the administrators connect from, SSH is accepted from
+# them. e.g. [192.0.2.0/24]
+firewall_management_networks_for_rule: "{{ firewall_management_networks | join(',') }}"
+
+# The IPv6 networks the administrators connect from, e.g. [2001:db8:1::/64].
+# Empty: no SSH over IPv6.
+firewall_6_management_networks: []
+firewall_6_management_networks_for_rule: "{{ firewall_6_management_networks | join(',') }}"
 
 firewall_enable_restart: true
 
@@ -31,7 +40,8 @@ firewall_block_rules: []
 
 # Trusted sources, accepted before the flood checks.
 firewall_servers_rules: []
-firewall_management_rules: []
+firewall_management_rules:
+  - -A INPUT -s {{ firewall_management_networks_for_rule }} -p tcp -m tcp --dport 22 -m state --state NEW -j ACCEPT -m comment --comment "SSH from the management networks"  # yamllint disable-line rule:line-length
 firewall_monitoring_rules: []
 firewall_backups_rules: []
 
@@ -47,7 +57,9 @@ firewall_additional_rules: []
 
 # Trusted sources, accepted before the flood checks.
 firewall_6_servers_rules: []
-firewall_6_management_rules: []
+firewall_6_management_rules: "{{ firewall_6_management_ssh_rules if firewall_6_management_networks | length > 0 else [] }}"
+firewall_6_management_ssh_rules:
+  - -A INPUT -s {{ firewall_6_management_networks_for_rule }} -p tcp -m tcp --dport 22 -m state --state NEW -j ACCEPT -m comment --comment "SSH from the management networks"  # yamllint disable-line rule:line-length
 firewall_6_monitoring_rules: []
 firewall_6_backups_rules: []
 

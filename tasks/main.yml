@@ -10,6 +10,17 @@
              or (firewall_public_network | length == 0)
              or (ansible_facts['all_ipv4_addresses'] is search(firewall_public_network)) }}
 
+    - name: Check that the management networks are set
+      ansible.builtin.assert:
+        that:
+          - firewall_management_networks is defined
+          - firewall_management_networks | length > 0
+        fail_msg: >-
+          Set firewall_management_networks to the IPv4 networks the administrators
+          connect from, SSH is accepted from them.
+        quiet: true
+      when: firewall_enabled_on_host | bool
+
     - name: Configure the firewall for the target OS family
       ansible.builtin.include_tasks: "setup-{{ ansible_os_family }}.yml"
       when: ansible_os_family in ['RedHat', 'Debian']
