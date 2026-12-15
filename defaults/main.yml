@@ -1,48 +1,70 @@
 ---
-firewall_enable_restart: true
+# Besides the loopback, the established connections, the ICMP/SYN flood checks and SSH
+# from the management networks, the role has no rules of its own: set the rules of your
+# hosts in the inventory. See the README.md for an example of each list.
 
-## IPv4
-firewall_backups_rules:
-   - -A INPUT -s 10.0.11.70,193.137.196.18,193.137.196.23 -m state --state NEW -m tcp -p tcp --dport 9102 -j ACCEPT -m comment --comment "BACKUPS"
-   
-firewall_management_rules:
-   - -A INPUT -s {{ firewall_management_networks_for_rule }} -p tcp -m tcp --dport 22 -m state --state NEW -j ACCEPT -m comment --comment "SSH from CORP and VPN Networks"
-
-firewall_monitoring_rules:
-   - -A INPUT -s 193.136.7.2  -j ACCEPT -m comment --comment "MONITORIZACAO Sirens" 
-   - -A INPUT -s 193.136.7.7  -j ACCEPT -m comment --comment "MONITORIZACAO Sirens bkp"
-   - -A INPUT -s 10.0.5.11    -j ACCEPT -m comment --comment "MONITORIZACAO Ananda"
-   - -A INPUT -s 193.136.7.14 -j ACCEPT -m comment --comment "MONITORIZACAO cacti.fccn.pt"
-   - -A INPUT -s 193.136.7.12 -j ACCEPT -m comment --comment "MONITORIZACAO icinga.fccn.pt" 
-
-firewall_servers_rules: []
-firewall_specific_rules: []
-
+# Required: the IPv4 networks the administrators connect from, SSH is accepted from
+# them. e.g. [192.0.2.0/24]
 firewall_management_networks_for_rule: "{{ firewall_management_networks | join(',') }}"
 
-firewall_management_networks:
-  - 193.136.44.0/24 # CORP
-  - 172.16.10.0/24  # VPN
-  - 172.16.11.0/24  # VPN
+# The IPv6 networks the administrators connect from, e.g. [2001:db8:1::/64].
+# Empty: no SSH over IPv6.
+firewall_6_management_networks: []
+firewall_6_management_networks_for_rule: "{{ firewall_6_management_networks | join(',') }}"
 
+firewall_enable_restart: true
+
+# Regex matched against the host's IPv4 addresses (ansible_facts.all_ipv4_addresses).
+# Empty: configure the firewall on every host. Set: only hosts with an address that
+# matches get the firewall; on the others the iptables service is stopped and disabled,
+# its rules are flushed from the kernel and its rules files are erased.
+firewall_public_network: ""
+
+# Configure the firewall even on hosts outside firewall_public_network, e.g. a host
+# temporarily without a public IP.
+firewall_force_configure: false
+
+# New TCP connections per second (and burst) the host accepts from sources not accepted
+# before the SYN flood check (Chain-SYN), IPv4 and IPv6 each. The rest are dropped and
+# logged as DROP-SYN-FLOOD. The servers, management, monitoring and backups rules are
+# applied before this check, so they are never limited by it.
+firewall_syn_flood_limit: 200
+
+#
+# IPv4
+#
+
+# Rules placed first, right after the established connections, before anything is
+# accepted. Use them to drop the sources that must never reach the host.
+firewall_block_rules: []
+
+# Trusted sources, accepted before the flood checks.
+firewall_servers_rules: []
+firewall_management_rules:
+  - -A INPUT -s {{ firewall_management_networks_for_rule }} -p tcp -m tcp --dport 22 -m state --state NEW -j ACCEPT -m comment --comment "SSH from the management networks"  # yamllint disable-line rule:line-length
+firewall_monitoring_rules: []
+firewall_backups_rules: []
+
+# Rules of the services of the host, applied after the flood checks.
+firewall_specific_rules: []
+
+# Rules placed after the COMMIT of the filter table, e.g. a *nat table.
 firewall_additional_rules: []
 
 #
 # IPv6
 #
-firewall_6_backups_rules: []
-firewall_6_management_rules: 
-   - -A INPUT -s {{ firewall_6_management_networks_for_rule }} -p tcp -m tcp --dport 22 -m state --state NEW -j ACCEPT -m comment --comment "SSH from CORP Network"
 
-firewall_6_monitoring_rules:
-   - -A INPUT -s 2001:690:a00:2029:804::2,2001:690:a00:2029:20c:29ff:fe26:f68 -m comment --comment "MONITORIZACAO" -j ACCEPT
-
+# Trusted sources, accepted before the flood checks.
 firewall_6_servers_rules: []
+firewall_6_management_rules: "{{ firewall_6_management_ssh_rules if firewall_6_management_networks | length > 0 else [] }}"
+firewall_6_management_ssh_rules:
+  - -A INPUT -s {{ firewall_6_management_networks_for_rule }} -p tcp -m tcp --dport 22 -m state --state NEW -j ACCEPT -m comment --comment "SSH from the management networks"  # yamllint disable-line rule:line-length
+firewall_6_monitoring_rules: []
+firewall_6_backups_rules: []
+
+# Rules of the services of the host, applied after the flood checks.
 firewall_6_specific_rules: []
-firewall_6_management_networks_for_rule: "{{ firewall_6_management_networks | join(',') }}"
 
-firewall_6_management_networks:
-  - 2001:690:2080:8009::/64 # CORP
-
+# Rules placed after the COMMIT of the filter table.
 firewall_6_additional_rules: []
-

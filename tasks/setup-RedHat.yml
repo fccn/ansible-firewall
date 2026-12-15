@@ -1,13 +1,76 @@
 ---
-- set_fact:
-    iptables_file: /etc/sysconfig/iptables
-    ip6tables_file: /etc/sysconfig/ip6tables
-    iptables_service: iptables
-    ip6tables_service: ip6tables
-    iptables_package: iptables
+# iptables-services ships the iptables and ip6tables services.
+- name: Ensure iptables and its services are installed
+  ansible.builtin.package:
+    name:
+      - iptables
+      - iptables-services
+    state: present
+  when: firewall_enabled_on_host | bool
   tags: firewall
 
-- set_fact:
-    iptables_check_syntax_command: iptables-restore --test {{ iptables_file }}
-    ip6tables_check_syntax_command: ip6tables-restore --test {{ ip6tables_file }}
+- name: Check which services the host has, on hosts outside the public network
+  ansible.builtin.service_facts:
+  when: not firewall_enabled_on_host | bool
+  tags: firewall
+
+- name: Stop iptables services on hosts outside the public network
+  ansible.builtin.service:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+  notify: Restart docker if it is running
+  loop:
+    - iptables
+    - ip6tables
+  when:
+    - not firewall_enabled_on_host | bool
+    - (item ~ '.service') in ansible_facts.services
+  tags: firewall
+
+- name: Erase iptables config on hosts outside the public network
+  ansible.builtin.file:
+    path: "/etc/sysconfig/{{ item }}"
+    state: absent
+  loop:
+    - iptables
+    - ip6tables
+  when: not firewall_enabled_on_host | bool
+  tags: firewall
+
+# validate checks the new content in a temporary file, so a rules file with a
+# syntax error never replaces the current one, and the task fails.
+- name: Render and validate the IPv4 firewall rules
+  ansible.builtin.template:
+    src: iptables.j2
+    dest: /etc/sysconfig/iptables
+    owner: root
+    group: root
+    mode: "0644"
+    validate: iptables-restore --test %s
+  notify: Restart iptables
+  when: firewall_enabled_on_host | bool
+  tags: firewall
+
+- name: Render and validate the IPv6 firewall rules
+  ansible.builtin.template:
+    src: ip6tables.j2
+    dest: /etc/sysconfig/ip6tables
+    owner: root
+    group: root
+    mode: "0644"
+    validate: ip6tables-restore --test %s
+  notify: Restart ip6tables
+  when: firewall_enabled_on_host | bool
+  tags: firewall
+
+- name: Ensure firewall services are enabled and started
+  ansible.builtin.service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop:
+    - iptables
+    - ip6tables
+  when: firewall_enabled_on_host | bool
   tags: firewall

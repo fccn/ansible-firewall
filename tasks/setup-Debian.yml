@@ -1,13 +1,74 @@
 ---
-- set_fact:
-    iptables_file: /etc/iptables/rules.v4
-    ip6tables_file: /etc/iptables/rules.v6
-    iptables_service: netfilter-persistent
-    ip6tables_service: netfilter-persistent
-    iptables_package: iptables-persistent
+# Only on the hosts that get the firewall: on install, iptables-persistent saves the
+# rules loaded at that moment, docker's included, to rules.v4 and rules.v6.
+- name: Ensure iptables-persistent is installed
+  ansible.builtin.apt:
+    name: iptables-persistent
+    state: present
+    update_cache: true
+  when: firewall_enabled_on_host | bool
   tags: firewall
 
-- set_fact:
-    iptables_check_syntax_command: iptables-restore --test {{ iptables_file }}
-    ip6tables_check_syntax_command: ip6tables-restore --test {{ ip6tables_file }}
+- name: Erase iptables config on hosts outside the public network
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/iptables/rules.v4
+    - /etc/iptables/rules.v6
+  when: not firewall_enabled_on_host | bool
+  tags: firewall
+
+- name: Check if the rules of this role are loaded on hosts outside the public network
+  ansible.builtin.command: "{{ item }} -S Chain-SYN"
+  loop:
+    - iptables
+    - ip6tables
+  register: firewall_loaded_rules
+  changed_when: false
+  failed_when: false
+  when: not firewall_enabled_on_host | bool
+  tags: firewall
+
+- name: Flush the firewall rules on hosts outside the public network
+  ansible.builtin.command: netfilter-persistent flush
+  changed_when: true
+  notify: Restart docker if it is running
+  when:
+    - not firewall_enabled_on_host | bool
+    - firewall_loaded_rules.results | selectattr('rc', 'equalto', 0) | list | length > 0
+  tags: firewall
+
+# validate checks the new content in a temporary file, so a rules file with a
+# syntax error never replaces the current one, and the task fails.
+- name: Render and validate the IPv4 firewall rules
+  ansible.builtin.template:
+    src: iptables.j2
+    dest: /etc/iptables/rules.v4
+    owner: root
+    group: root
+    mode: "0644"
+    validate: iptables-restore --test %s
+  notify: Restart netfilter-persistent
+  when: firewall_enabled_on_host | bool
+  tags: firewall
+
+- name: Render and validate the IPv6 firewall rules
+  ansible.builtin.template:
+    src: ip6tables.j2
+    dest: /etc/iptables/rules.v6
+    owner: root
+    group: root
+    mode: "0644"
+    validate: ip6tables-restore --test %s
+  notify: Restart netfilter-persistent
+  when: firewall_enabled_on_host | bool
+  tags: firewall
+
+- name: Ensure firewall service is enabled and started
+  ansible.builtin.service:
+    name: netfilter-persistent
+    state: started
+    enabled: true
+  when: firewall_enabled_on_host | bool
   tags: firewall
