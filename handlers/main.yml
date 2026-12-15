@@ -1,11 +1,34 @@
 ---
+# Each handler runs once, in the order below, however many tasks notify it: the
+# firewall is reloaded first, then docker is restarted, once.
+
+# Debian/Ubuntu: one service loads both rules.v4 and rules.v6.
+- name: Restart netfilter-persistent
+  ansible.builtin.service:
+    name: netfilter-persistent
+    state: restarted
+  when: firewall_enable_restart | bool
+
+# RedHat: one service per rules file.
 - name: Restart iptables
-  ansible.builtin.include_tasks: "{{ role_path }}/handlers/restart_iptables.yml"
-  when: firewall_enable_restart
+  ansible.builtin.service:
+    name: iptables
+    state: restarted
+  when: firewall_enable_restart | bool
 
 - name: Restart ip6tables
-  ansible.builtin.include_tasks: "{{ role_path }}/handlers/restart_ip6tables.yml"
-  when: firewall_enable_restart
+  ansible.builtin.service:
+    name: ip6tables
+    state: restarted
+  when: firewall_enable_restart | bool
 
+# Reloading the firewall wipes the chains of docker, restarting docker recreates
+# them. Not needed when the firewall is not reloaded (firewall_enable_restart),
+# but always after the rules are flushed from a host outside the public network.
 - name: Restart docker if it is running
   ansible.builtin.include_tasks: "{{ role_path }}/handlers/restart_docker_if_running.yml"
+  when: firewall_enable_restart | bool or not firewall_enabled_on_host | bool
+  listen:
+    - Restart netfilter-persistent
+    - Restart iptables
+    - Restart ip6tables

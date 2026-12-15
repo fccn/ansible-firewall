@@ -1,11 +1,19 @@
 ---
-- name: Ensure iptables is installed
+# iptables-services ships the iptables and ip6tables services.
+- name: Ensure iptables and its services are installed
   ansible.builtin.package:
-    name: iptables
+    name:
+      - iptables
+      - iptables-services
     state: present
+  when: firewall_enabled_on_host | bool
   tags: firewall
 
-# Stopping the iptables services flushes their rules, the chains of docker included.
+- name: Check which services the host has, on hosts outside the public network
+  ansible.builtin.service_facts:
+  when: not firewall_enabled_on_host | bool
+  tags: firewall
+
 - name: Stop iptables services on hosts outside the public network
   ansible.builtin.service:
     name: "{{ item }}"
@@ -15,7 +23,9 @@
   loop:
     - iptables
     - ip6tables
-  when: not firewall_enabled_on_host | bool
+  when:
+    - not firewall_enabled_on_host | bool
+    - (item ~ '.service') in ansible_facts.services
   tags: firewall
 
 - name: Erase iptables config on hosts outside the public network

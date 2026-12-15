@@ -1,8 +1,0 @@
----
-- name: Restart the ip6tables service
-  ansible.builtin.service:
-    name: "{{ 'netfilter-persistent' if ansible_os_family == 'Debian' else 'ip6tables' }}"
-    state: restarted
-
-- name: Restart docker if it is running
-  ansible.builtin.include_tasks: "{{ role_path }}/handlers/restart_docker_if_running.yml"

@@ -1,9 +1,12 @@
 ---
+# Only on the hosts that get the firewall: on install, iptables-persistent saves the
+# rules loaded at that moment, docker's included, to rules.v4 and rules.v6.
 - name: Ensure iptables-persistent is installed
   ansible.builtin.apt:
     name: iptables-persistent
     state: present
     update_cache: true
+  when: firewall_enabled_on_host | bool
   tags: firewall
 
 - name: Erase iptables config on hosts outside the public network
@@ -13,17 +16,27 @@
   loop:
     - /etc/iptables/rules.v4
     - /etc/iptables/rules.v6
-  register: firewall_rules_erased
   when: not firewall_enabled_on_host | bool
   tags: firewall
 
-- name: Flush the firewall rules on hosts outside the public network # noqa: no-handler
+- name: Check if the rules of this role are loaded on hosts outside the public network
+  ansible.builtin.command: "{{ item }} -S Chain-SYN"
+  loop:
+    - iptables
+    - ip6tables
+  register: firewall_loaded_rules
+  changed_when: false
+  failed_when: false
+  when: not firewall_enabled_on_host | bool
+  tags: firewall
+
+- name: Flush the firewall rules on hosts outside the public network
   ansible.builtin.command: netfilter-persistent flush
   changed_when: true
   notify: Restart docker if it is running
   when:
     - not firewall_enabled_on_host | bool
-    - firewall_rules_erased is changed
+    - firewall_loaded_rules.results | selectattr('rc', 'equalto', 0) | list | length > 0
   tags: firewall
 
 # validate checks the new content in a temporary file, so a rules file with a
@@ -36,7 +49,7 @@
     group: root
     mode: "0644"
     validate: iptables-restore --test %s
-  notify: Restart iptables
+  notify: Restart netfilter-persistent
   when: firewall_enabled_on_host | bool
   tags: firewall
 
@@ -48,7 +61,7 @@
     group: root
     mode: "0644"
     validate: ip6tables-restore --test %s
-  notify: Restart ip6tables
+  notify: Restart netfilter-persistent
   when: firewall_enabled_on_host | bool
   tags: firewall
 
