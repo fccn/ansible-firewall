@@ -1,8 +1,11 @@
 ---
-- name: restart iptables
-  include_tasks: "{{ role_path }}/handlers/restart_iptables.yml"
+- name: Restart iptables
+  ansible.builtin.include_tasks: "{{ role_path }}/handlers/restart_iptables.yml"
   when: firewall_enable_restart
 
-- name: restart ip6tables
-  include_tasks: "{{ role_path }}/handlers/restart_ip6tables.yml"
+- name: Restart ip6tables
+  ansible.builtin.include_tasks: "{{ role_path }}/handlers/restart_ip6tables.yml"
   when: firewall_enable_restart
+
+- name: Restart docker if it is running
+  ansible.builtin.include_tasks: "{{ role_path }}/handlers/restart_docker_if_running.yml"

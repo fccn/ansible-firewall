@@ -13,10 +13,6 @@
 ######## Accept established connections #############################
 -A INPUT -m state --state RELATED,ESTABLISHED -j ACCEPT
 
-######## Detect attacks and jump to chain to deal with it ############
--A INPUT -p ipv6-icmp -j Chain-ICMP -m comment --comment "Detect ICMP FLOOD attacks"
--A INPUT -p tcp --syn -j Chain-SYN -m comment --comment "Detect TCP SYN FLOOD attacks"
-
 ######## Connections between servers rules ##########################
 {% for server_rule in firewall_6_servers_rules %}
 {{ server_rule }}
@@ -37,6 +33,13 @@
 {{ backups_rule }}
 {% endfor %}
 
+######## Detect attacks and jump to chain to deal with it ############
+# Placed after the rules above, which only accept trusted sources, so that a
+# flood of public connections can't make the host-wide limit drop our own
+# servers, management and monitoring connections.
+-A INPUT -p ipv6-icmp -j Chain-ICMP -m comment --comment "Detect ICMP FLOOD attacks"
+-A INPUT -p tcp --syn -j Chain-SYN -m comment --comment "Detect TCP SYN FLOOD attacks"
+
 ######## Server specific rules ######################################
 {% for specific_rule in firewall_6_specific_rules %}
 {{ specific_rule }}
@@ -48,7 +51,7 @@
 -A Chain-ICMP -j DROP -m comment --comment "Detect ICMP FLOOD attacks and drop them"
 
 ######## Detect SYN FLOOD attacks and drop them #####################
--A Chain-SYN -m limit --limit 200/s --limit-burst 200 -j RETURN -m comment --comment "Detect SYN FLOOD attacks and drop them"
+-A Chain-SYN -m limit --limit {{ firewall_syn_flood_limit }}/s --limit-burst {{ firewall_syn_flood_limit }} -j RETURN -m comment --comment "Detect SYN FLOOD attacks and drop them"
 -A Chain-SYN -m limit --limit 4/s -j LOG --log-level 7 --log-prefix "DROP-SYN-FLOOD: " --log-tcp-sequence --log-tcp-options --log-ip-options --log-uid -m comment --comment "Detect SYN FLOOD attacks and drop them"
 -A Chain-SYN -j DROP -m comment --comment "Detect SYN FLOOD attacks and drop them"
 

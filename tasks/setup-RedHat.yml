@@ -1,13 +1,61 @@
 ---
-- set_fact:
-    iptables_file: /etc/sysconfig/iptables
-    ip6tables_file: /etc/sysconfig/ip6tables
-    iptables_service: iptables
-    ip6tables_service: ip6tables
-    iptables_package: iptables
+- name: Ensure iptables is installed
+  ansible.builtin.package:
+    name: iptables
+    state: present
   tags: firewall
 
-- set_fact:
-    iptables_check_syntax_command: iptables-restore --test {{ iptables_file }}
-    ip6tables_check_syntax_command: ip6tables-restore --test {{ ip6tables_file }}
+# Stopping the iptables services flushes their rules, the chains of docker included.
+- name: Stop iptables services on hosts outside the public network
+  ansible.builtin.service:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+  notify: Restart docker if it is running
+  loop:
+    - iptables
+    - ip6tables
+  when: not firewall_enabled_on_host | bool
+  tags: firewall
+
+- name: Erase iptables config on hosts outside the public network
+  ansible.builtin.file:
+    path: "/etc/sysconfig/{{ item }}"
+    state: absent
+  loop:
+    - iptables
+    - ip6tables
+  when: not firewall_enabled_on_host | bool
+  tags: firewall
+
+- name: Render and validate the firewall rules files
+  ansible.builtin.include_tasks: apply-rules.yml
+  vars:
+    firewall_rule_template: "{{ item.template }}"
+    firewall_rule_dest: "{{ item.dest }}"
+    firewall_rule_test_command: "{{ item.test_command }}"
+    firewall_rule_handler: "{{ item.handler }}"
+  loop:
+    - template: iptables.j2
+      dest: /etc/sysconfig/iptables
+      test_command: iptables-restore --test
+      handler: Restart iptables
+    - template: ip6tables.j2
+      dest: /etc/sysconfig/ip6tables
+      test_command: ip6tables-restore --test
+      handler: Restart ip6tables
+  loop_control:
+    label: "{{ item.dest }}"
+  when: firewall_enabled_on_host | bool
+  tags: firewall
+
+- name: Ensure firewall services are enabled and started
+  ansible.builtin.service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop:
+    - iptables
+    - ip6tables
+  when: firewall_enabled_on_host | bool
   tags: firewall

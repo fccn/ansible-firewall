@@ -1,23 +1,8 @@
-- name: Real restarting iptables service
-  service: 
-    name: "{{ iptables_service }}"
+---
+- name: Restart the iptables service
+  ansible.builtin.service:
+    name: "{{ 'netfilter-persistent' if ansible_os_family == 'Debian' else 'iptables' }}"
     state: restarted
 
-- name: Check If Docker Is Installed
-  command: docker --version
-  register: docker_valid
-  ignore_errors: yes
-
-- name: Define variable if docker is installed
-  set_fact:
-    docker_is_installed: "{{ not docker_valid.failed }}"
-
-- name: Print debug message saying if docker is or not installed
-  debug:
-    msg: "docker is {{ '' if docker_is_installed else 'NOT ' }}installed on {{ inventory_hostname }} server"
-
-- name: Restart docker service after iptables restart
-  service:
-    name: docker
-    state: restarted
-  when: docker_is_installed
+- name: Restart docker if it is running
+  ansible.builtin.include_tasks: "{{ role_path }}/handlers/restart_docker_if_running.yml"

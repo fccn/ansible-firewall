@@ -1,13 +1,56 @@
 ---
-- set_fact:
-    iptables_file: /etc/iptables/rules.v4
-    ip6tables_file: /etc/iptables/rules.v6
-    iptables_service: netfilter-persistent
-    ip6tables_service: netfilter-persistent
-    iptables_package: iptables-persistent
+- name: Ensure iptables-persistent is installed
+  ansible.builtin.apt:
+    name: iptables-persistent
+    state: present
+    update_cache: true
   tags: firewall
 
-- set_fact:
-    iptables_check_syntax_command: iptables-restore --test {{ iptables_file }}
-    ip6tables_check_syntax_command: ip6tables-restore --test {{ ip6tables_file }}
+- name: Erase iptables config on hosts outside the public network
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/iptables/rules.v4
+    - /etc/iptables/rules.v6
+  register: firewall_rules_erased
+  when: not firewall_enabled_on_host | bool
+  tags: firewall
+
+- name: Flush the firewall rules on hosts outside the public network # noqa: no-handler
+  ansible.builtin.command: netfilter-persistent flush
+  changed_when: true
+  notify: Restart docker if it is running
+  when:
+    - not firewall_enabled_on_host | bool
+    - firewall_rules_erased is changed
+  tags: firewall
+
+- name: Render and validate the firewall rules files
+  ansible.builtin.include_tasks: apply-rules.yml
+  vars:
+    firewall_rule_template: "{{ item.template }}"
+    firewall_rule_dest: "{{ item.dest }}"
+    firewall_rule_test_command: "{{ item.test_command }}"
+    firewall_rule_handler: "{{ item.handler }}"
+  loop:
+    - template: iptables.j2
+      dest: /etc/iptables/rules.v4
+      test_command: iptables-restore --test
+      handler: Restart iptables
+    - template: ip6tables.j2
+      dest: /etc/iptables/rules.v6
+      test_command: ip6tables-restore --test
+      handler: Restart ip6tables
+  loop_control:
+    label: "{{ item.dest }}"
+  when: firewall_enabled_on_host | bool
+  tags: firewall
+
+- name: Ensure firewall service is enabled and started
+  ansible.builtin.service:
+    name: netfilter-persistent
+    state: started
+    enabled: true
+  when: firewall_enabled_on_host | bool
   tags: firewall

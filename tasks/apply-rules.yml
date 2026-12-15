@@ -1,0 +1,58 @@
+---
+# Render a single iptables-save formatted rules file, validate it, and revert
+# to the previous version if the new content has a syntax error.
+#
+# Required vars (set by the caller, typically via a loop):
+#   firewall_rule_template      - source Jinja2 template (iptables.j2 / ip6tables.j2)
+#   firewall_rule_dest          - destination path of the rules file
+#   firewall_rule_test_command  - command used to validate the file (e.g. "iptables-restore --test")
+#   firewall_rule_handler       - handler to notify when the file changes
+#
+- name: "Copy firewall rules to {{ firewall_rule_dest }}"
+  ansible.builtin.template:
+    src: "{{ firewall_rule_template }}"
+    dest: "{{ firewall_rule_dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+  notify: "{{ firewall_rule_handler }}"
+  register: firewall_rule_file
+  tags: firewall
+
+- name: "Validate firewall rules in {{ firewall_rule_dest }}" # noqa: no-handler
+  when: firewall_rule_file is changed
+  tags: firewall
+  block:
+    - name: "Check syntax of {{ firewall_rule_dest }}"
+      ansible.builtin.command: "{{ firewall_rule_test_command }} {{ firewall_rule_dest }}"
+      changed_when: false
+  rescue:
+    - name: "Read content before reverting: {{ firewall_rule_dest }}"
+      ansible.builtin.command: "cat {{ firewall_rule_dest }}"
+      changed_when: false
+      register: firewall_bad_rules_content
+
+    - name: "Show content with incorrect syntax: {{ firewall_rule_dest }}"
+      ansible.builtin.debug:
+        msg: "{{ firewall_bad_rules_content.stdout }}"
+
+    # On the first run there is no previous file to go back to, so remove the
+    # bad one instead, and the service never loads it.
+    - name: "Revert to the previous content: {{ firewall_rule_dest }}"
+      ansible.builtin.copy:
+        remote_src: true
+        src: "{{ firewall_rule_file.backup_file }}"
+        dest: "{{ firewall_rule_dest }}"
+        mode: "0644"
+      when: firewall_rule_file.backup_file is defined
+
+    - name: "Remove the new file with incorrect syntax: {{ firewall_rule_dest }}"
+      ansible.builtin.file:
+        path: "{{ firewall_rule_dest }}"
+        state: absent
+      when: firewall_rule_file.backup_file is undefined
+
+    - name: "Fail because of invalid syntax: {{ firewall_rule_dest }}"
+      ansible.builtin.fail:
+        msg: "There is a syntax error on {{ firewall_rule_dest }} file. We've reverted it. Check content previously printed."

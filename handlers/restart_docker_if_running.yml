@@ -1,0 +1,24 @@
+---
+# Restart docker after the firewall rules change, but only if it is running.
+# iptables/netfilter changes flush docker's own chains, so docker must be
+# restarted to recreate them.
+# Always refreshed: service facts gathered earlier in the play may predate docker.
+- name: Populate service facts
+  ansible.builtin.service_facts:
+
+- name: Determine docker service state
+  ansible.builtin.set_fact:
+    firewall_docker_service_state: >-
+      {{ ansible_facts.services['docker.service'].state
+         if ansible_facts.services['docker.service'] is defined
+         else 'not installed' }}
+
+- name: Show docker service state
+  ansible.builtin.debug:
+    msg: "docker service state: {{ firewall_docker_service_state }} on {{ inventory_hostname }} server"
+
+- name: Restart docker service after the firewall change
+  ansible.builtin.service:
+    name: docker
+    state: restarted
+  when: firewall_docker_service_state == 'running'

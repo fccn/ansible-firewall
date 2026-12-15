@@ -1,43 +1,21 @@
 ---
-- include_tasks: setup-Debian.yml
-  when: ansible_os_family == 'Debian'
+- name: Configure the firewall
+  when: configure_firewall | default(true) | bool
   tags: firewall
+  block:
+    - name: Check if the host is in the public network, or if the firewall is forced
+      ansible.builtin.set_fact:
+        firewall_enabled_on_host: >-
+          {{ firewall_force_configure | bool
+             or (firewall_public_network | length == 0)
+             or (ansible_facts['all_ipv4_addresses'] is search(firewall_public_network)) }}
 
-- include_tasks: setup-RedHat.yml
-  when: ansible_os_family == 'RedHat'
-  tags: firewall
+    - name: Configure the firewall for the target OS family
+      ansible.builtin.include_tasks: "setup-{{ ansible_os_family }}.yml"
+      when: ansible_os_family in ['RedHat', 'Debian']
 
-- name: Install iptables package
-  package:
-    name: "{{ iptables_package }}"
-    state: present
-  when: configure_firewall | default(true)
-  tags: firewall
-
-- include_tasks: ipv4.yml
-  tags: firewall
-
-- include_tasks: ipv6.yml
-  tags: firewall
-
-# The iptables service ipv4 needs to be started on boot after the ipv6 file has been updated
-# so we can ensure the ipv6 file is well formatted.
-- name: Ensure iptables service is enabled and will start on boot.
-  service: 
-    name: "{{ iptables_service }}"
-    state: started
-    enabled: yes
-  when: configure_firewall | default(true)
-  tags: firewall
-
-- name: Ensure ip6tables service is enabled and will start on boot.
-  service: 
-    name: "{{ ip6tables_service }}"
-    state: started
-    enabled: yes
-  when: configure_firewall | default(true)
-  tags: firewall
-
-- name: Flush handlers to restart iptables and ip6tables services, and if needed the docker service
-  meta: flush_handlers
+# Restart iptables and ip6tables now, and docker if it is running, so the
+# rest of the play runs with the new rules.
+- name: Apply any pending firewall changes
+  ansible.builtin.meta: flush_handlers
   tags: firewall

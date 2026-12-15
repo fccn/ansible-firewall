@@ -13,18 +13,21 @@
 ######## Accept established connections #############################
 -A INPUT -m state --state RELATED,ESTABLISHED -j ACCEPT
 
-######## Detect attacks and jump to chain to deal with it ############
--A INPUT -p icmp -j Chain-ICMP -m comment --comment "Detect ICMP FLOOD attacks"
--A INPUT -p tcp --syn -j Chain-SYN -m comment --comment "Detect TCP SYN FLOOD attacks"
+{% if firewall_block_rules is defined and (firewall_block_rules | length > 0) %}
+######## Block rules, before anything is accepted ###################
+{% for additional_rule in firewall_block_rules %}
+{{ additional_rule }}
+{% endfor %}
+{% endif %}
+
+######## Connections between servers rules ##########################
+{% for server_rule in firewall_servers_rules %}
+{{ server_rule }}
+{% endfor %}
 
 ######## Servers management rules ###################################
 {% for management_rule in firewall_management_rules %}
 {{ management_rule }}
-{% endfor %}
-
-######## Servers backups rules ######################################
-{% for backups_rule in firewall_backups_rules %}
-{{ backups_rule }}
 {% endfor %}
 
 ######## Servers monitoring rules ###################################
@@ -32,10 +35,17 @@
 {{ monitoring_rule }}
 {% endfor %}
 
-######## Connections between servers rules ##########################
-{% for server_rule in firewall_servers_rules %}
-{{ server_rule }}
+######## Servers backups rules ######################################
+{% for backups_rule in firewall_backups_rules %}
+{{ backups_rule }}
 {% endfor %}
+
+######## Detect attacks and jump to chain to deal with it ############
+# Placed after the rules above, which only accept trusted sources, so that a
+# flood of public connections can't make the host-wide limit drop our own
+# servers, management and monitoring connections.
+-A INPUT -p icmp -j Chain-ICMP -m comment --comment "Detect ICMP FLOOD attacks"
+-A INPUT -p tcp --syn -j Chain-SYN -m comment --comment "Detect TCP SYN FLOOD attacks"
 
 ######## Server specific rules ######################################
 {% for specific_rule in firewall_specific_rules %}
@@ -48,7 +58,7 @@
 -A Chain-ICMP -j DROP -m comment --comment "Detect ICMP FLOOD attacks and drop them"
 
 ######## Detect SYN FLOOD attacks and drop them #####################
--A Chain-SYN -m limit --limit 200/s --limit-burst 200 -j RETURN -m comment --comment "Detect SYN FLOOD attacks and drop them"
+-A Chain-SYN -m limit --limit {{ firewall_syn_flood_limit }}/s --limit-burst {{ firewall_syn_flood_limit }} -j RETURN -m comment --comment "Detect SYN FLOOD attacks and drop them"
 -A Chain-SYN -m limit --limit 4/s -j LOG --log-level 7 --log-prefix "DROP-SYN-FLOOD: " --log-tcp-sequence --log-tcp-options --log-ip-options --log-uid -m comment --comment "Detect SYN FLOOD attacks and drop them"
 -A Chain-SYN -j DROP -m comment --comment "Detect SYN FLOOD attacks and drop them"
 
@@ -56,8 +66,8 @@
 -A INPUT -m limit --limit 4/s -j LOG --log-level 7 --log-prefix "DROP-UNKNOWN: " --log-tcp-sequence --log-tcp-options --log-ip-options --log-uid -m comment --comment "drop all the rest"
 -A INPUT -j DROP -m comment --comment "Drop all other traffic"
 COMMIT
-
 {% if firewall_additional_rules is defined and (firewall_additional_rules | length > 0) %}
+
 ######## Server additional rules ######################################
 {% for additional_rule in firewall_additional_rules %}
 {{ additional_rule }}
